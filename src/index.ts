@@ -100,5 +100,6 @@ if (process.env.NODE_ENV !== "production" || !process.env.VERCEL) {
   startServer();
 }
 
-// Export for Vercel serverless
+// Export for Vercel serverless (both ESM and CommonJS)
 export default app;
+module.exports = app;
