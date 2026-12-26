@@ -1,6 +1,8 @@
 import rateLimit from 'express-rate-limit';
 import { config } from '../config';
 
+const skipInTests = (): boolean => config.nodeEnv === 'test';
+
 export const generalLimiter = rateLimit({
   windowMs: config.rateLimit.windowMs, // 15 minutes
   max: config.rateLimit.maxRequests, // 100 requests per window
@@ -10,6 +12,7 @@ export const generalLimiter = rateLimit({
   },
   standardHeaders: true,
   legacyHeaders: false,
+  skip: skipInTests,
 });
 
 export const authLimiter = rateLimit({
@@ -21,6 +24,7 @@ export const authLimiter = rateLimit({
   },
   standardHeaders: true,
   legacyHeaders: false,
+  skip: skipInTests,
 });
 
 export const inviteLimiter = rateLimit({
@@ -32,4 +36,5 @@ export const inviteLimiter = rateLimit({
   },
   standardHeaders: true,
   legacyHeaders: false,
+  skip: skipInTests,
 });

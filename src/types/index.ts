@@ -5,11 +5,14 @@ export interface JwtPayload {
   userId: string;
   email: string;
   role: UserRole;
+  tokenVersion: number;
 }
 
 export interface RefreshTokenPayload {
   userId: string;
   tokenVersion: number;
+  sessionId: string;
+  tokenId: string;
 }
 
 export interface AuthenticatedRequest extends Request {

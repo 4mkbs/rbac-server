@@ -10,7 +10,7 @@ import {
   getUsersQueryValidator,
 } from '../middleware';
 
-const router = Router();
+const router: Router = Router();
 
 // All routes require authentication and admin role
 router.use(authenticate);

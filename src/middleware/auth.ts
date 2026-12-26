@@ -35,7 +35,18 @@ export const authenticate = async (
       throw AppError.forbidden('Your account has been deactivated');
     }
     
-    req.user = decoded;
+    // Logout bumps tokenVersion, which also ends access tokens already issued
+    if (user.tokenVersion !== decoded.tokenVersion) {
+      throw AppError.unauthorized('Token has been revoked');
+    }
+
+    // Use the stored role so a role change applies immediately
+    req.user = {
+      userId: user._id.toString(),
+      email: user.email,
+      role: user.role,
+      tokenVersion: user.tokenVersion,
+    };
     next();
   } catch (error: any) {
     if (error.name === 'JsonWebTokenError') {

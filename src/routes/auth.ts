@@ -9,15 +9,17 @@ import {
   loginValidator,
   inviteValidator,
   registerViaInviteValidator,
-  refreshTokenValidator,
+  requireTrustedOrigin,
+  rejectUntrustedOrigin,
 } from '../middleware';
 
-const router = Router();
+const router: Router = Router();
 
 // POST /auth/login
 router.post(
   '/login',
   authLimiter,
+  rejectUntrustedOrigin,
   loginValidator,
   validate,
   AuthController.login
@@ -44,6 +46,7 @@ router.get(
 router.post(
   '/register-via-invite',
   authLimiter,
+  rejectUntrustedOrigin,
   registerViaInviteValidator,
   validate,
   AuthController.registerViaInvite
@@ -52,14 +55,14 @@ router.post(
 // POST /auth/refresh-token
 router.post(
   '/refresh-token',
-  refreshTokenValidator,
-  validate,
+  requireTrustedOrigin,
   AuthController.refreshToken
 );
 
 // POST /auth/logout
 router.post(
   '/logout',
+  requireTrustedOrigin,
   authenticate,
   AuthController.logout
 );

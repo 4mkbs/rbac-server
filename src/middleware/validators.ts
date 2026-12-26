@@ -43,12 +43,6 @@ export const registerViaInviteValidator: ValidationChain[] = [
     .withMessage('Password must contain at least one uppercase letter, one lowercase letter, and one number'),
 ];
 
-export const refreshTokenValidator: ValidationChain[] = [
-  body('refreshToken')
-    .notEmpty()
-    .withMessage('Refresh token is required'),
-];
-
 // User Validators
 export const userIdValidator: ValidationChain[] = [
   param('id')

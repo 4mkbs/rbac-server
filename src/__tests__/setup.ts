@@ -1,9 +1,11 @@
 import mongoose from 'mongoose';
 
 beforeAll(async () => {
-  // Use in-memory MongoDB for tests
-  const mongoUri = process.env.MONGODB_TEST_URI || 'mongodb://localhost:27017/rbac_test';
-  await mongoose.connect(mongoUri);
+  const mongoUri = process.env.MONGODB_TEST_URI || 'mongodb://localhost:27017';
+  await mongoose.connect(mongoUri, {
+    // One database per Jest worker, because each file drops its database
+    dbName: `rbac_test_${process.env.JEST_WORKER_ID}`,
+  });
 });
 
 afterAll(async () => {

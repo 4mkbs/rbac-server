@@ -4,13 +4,14 @@ import { AuthenticatedRequest } from '../types';
 import { UserRole, UserStatus, AuditAction } from '../types/enums';
 import {
   AppError,
-  generateTokens,
   generateInviteToken,
   getInviteExpiryDate,
-  verifyRefreshToken,
+  REFRESH_COOKIE,
+  setRefreshCookie,
+  clearRefreshCookie,
 } from '../utils';
 import { config } from '../config';
-import { AuditService } from '../services';
+import { AuditService, TokenService } from '../services';
 
 export class AuthController {
   // POST /auth/login
@@ -41,13 +42,7 @@ export class AuthController {
         throw AppError.unauthorized('Invalid email or password');
       }
 
-      // Generate tokens
-      const { accessToken, refreshToken } = generateTokens(
-        user._id.toString(),
-        user.email,
-        user.role,
-        user.tokenVersion
-      );
+      const tokens = await TokenService.startSession(user);
 
       // Log audit
       await AuditService.log({
@@ -57,6 +52,7 @@ export class AuthController {
         userAgent: req.get('User-Agent'),
       });
 
+      setRefreshCookie(res, tokens.refreshToken, tokens.refreshExpiresAt);
       res.json({
         success: true,
         message: 'Login successful',
@@ -68,8 +64,7 @@ export class AuthController {
             role: user.role,
             status: user.status,
           },
-          accessToken,
-          refreshToken,
+          accessToken: tokens.accessToken,
         },
       });
     } catch (error) {
@@ -196,13 +191,7 @@ export class AuthController {
       invite.acceptedAt = new Date();
       await invite.save();
 
-      // Generate tokens
-      const { accessToken, refreshToken } = generateTokens(
-        user._id.toString(),
-        user.email,
-        user.role,
-        user.tokenVersion
-      );
+      const tokens = await TokenService.startSession(user);
 
       // Log audit
       await AuditService.log({
@@ -224,6 +213,7 @@ export class AuthController {
         userAgent: req.get('User-Agent'),
       });
 
+      setRefreshCookie(res, tokens.refreshToken, tokens.refreshExpiresAt);
       res.status(201).json({
         success: true,
         message: 'Registration successful',
@@ -235,8 +225,7 @@ export class AuthController {
             role: user.role,
             status: user.status,
           },
-          accessToken,
-          refreshToken,
+          accessToken: tokens.accessToken,
         },
       });
     } catch (error) {
@@ -251,49 +240,31 @@ export class AuthController {
     next: NextFunction
   ): Promise<void> {
     try {
-      const { refreshToken } = req.body;
+      const currentToken = req.cookies?.[REFRESH_COOKIE];
 
-      // Verify refresh token
-      const decoded = verifyRefreshToken(refreshToken);
-
-      // Find user
-      const user = await User.findById(decoded.userId);
-
-      if (!user) {
-        throw AppError.unauthorized('User not found');
+      if (!currentToken) {
+        throw AppError.unauthorized('Refresh token is required');
       }
 
-      if (user.status === UserStatus.INACTIVE) {
-        throw AppError.forbidden('Your account has been deactivated');
-      }
+      const { user, tokens } = await TokenService.rotate(currentToken);
 
-      // Check token version (for invalidation)
-      if (user.tokenVersion !== decoded.tokenVersion) {
-        throw AppError.unauthorized('Token has been revoked');
-      }
-
-      // Generate new tokens
-      const tokens = generateTokens(
-        user._id.toString(),
-        user.email,
-        user.role,
-        user.tokenVersion
-      );
-
+      setRefreshCookie(res, tokens.refreshToken, tokens.refreshExpiresAt);
       res.json({
         success: true,
         message: 'Token refreshed successfully',
         data: {
+          user: {
+            id: user._id,
+            name: user.name,
+            email: user.email,
+            role: user.role,
+            status: user.status,
+          },
           accessToken: tokens.accessToken,
-          refreshToken: tokens.refreshToken,
         },
       });
-    } catch (error: any) {
-      if (error.name === 'JsonWebTokenError' || error.name === 'TokenExpiredError') {
-        next(AppError.unauthorized('Invalid or expired refresh token'));
-      } else {
-        next(error);
-      }
+    } catch (error) {
+      next(error);
     }
   }
 
@@ -304,7 +275,7 @@ export class AuthController {
     next: NextFunction
   ): Promise<void> {
     try {
-      // Increment token version to invalidate all refresh tokens
+      // Increment token version to invalidate every token of this user
       await User.findByIdAndUpdate(req.user!.userId, {
         $inc: { tokenVersion: 1 },
       });
@@ -317,6 +288,7 @@ export class AuthController {
         userAgent: req.get('User-Agent'),
       });
 
+      clearRefreshCookie(res);
       res.json({
         success: true,
         message: 'Logged out successfully',

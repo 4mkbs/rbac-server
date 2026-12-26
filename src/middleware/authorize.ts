@@ -3,13 +3,20 @@ import { AuthenticatedRequest } from '../types';
 import { UserRole } from '../types/enums';
 import { AppError } from '../utils';
 
-export const authorize = (...allowedRoles: UserRole[]) => {
-  return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+const ROLE_RANK: Record<UserRole, number> = {
+  [UserRole.STAFF]: 1,
+  [UserRole.MANAGER]: 2,
+  [UserRole.ADMIN]: 3,
+};
+
+/** Allow the given role and every role above it. */
+export const requireAtLeast = (minimumRole: UserRole) => {
+  return (req: AuthenticatedRequest, _res: Response, next: NextFunction): void => {
     if (!req.user) {
       return next(AppError.unauthorized('Authentication required'));
     }
 
-    if (!allowedRoles.includes(req.user.role)) {
+    if (!(ROLE_RANK[req.user.role] >= ROLE_RANK[minimumRole])) {
       return next(
         AppError.forbidden('You do not have permission to perform this action')
       );
@@ -19,4 +26,4 @@ export const authorize = (...allowedRoles: UserRole[]) => {
   };
 };
 
-export const isAdmin = authorize(UserRole.ADMIN);
+export const isAdmin = requireAtLeast(UserRole.ADMIN);

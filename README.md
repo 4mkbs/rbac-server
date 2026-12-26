@@ -201,7 +201,9 @@ npm start
 
 ## Security Features
 
-- **JWT Authentication**: Short-lived access tokens (1h) + long-lived refresh tokens (7d)
+- **JWT Authentication**: 1h access token in the response body; 7-day refresh token in an httpOnly, SameSite=Lax cookie
+- **Refresh token rotation**: Each refresh token works once; reusing an old one ends that session
+- **CSRF**: Cookie routes require a trusted Origin header
 - **Password Hashing**: bcrypt with 12 salt rounds
 - **Rate Limiting**: 10 login attempts per 15 minutes
 - **Helmet**: Security headers
