@@ -2,7 +2,7 @@ import { Response, NextFunction } from 'express';
 import { User } from '../models';
 import { AuthenticatedRequest } from '../types';
 import { UserRole, UserStatus, AuditAction } from '../types/enums';
-import { AppError, createPaginatedResponse } from '../utils';
+import { AppError, createPaginatedResponse, escapeRegex } from '../utils';
 import { AuditService } from '../services';
 import mongoose from 'mongoose';
 
@@ -42,9 +42,10 @@ export class UserController {
       const query: any = {};
 
       if (search) {
+        const pattern = escapeRegex(search);
         query.$or = [
-          { name: { $regex: search, $options: 'i' } },
-          { email: { $regex: search, $options: 'i' } },
+          { name: { $regex: pattern, $options: 'i' } },
+          { email: { $regex: pattern, $options: 'i' } },
         ];
       }
 

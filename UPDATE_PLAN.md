@@ -26,26 +26,27 @@ already issued.
 4. Check that rate limits count each visitor separately. The API now sits behind
    the frontend's rewrite, so confirm `req.ip` is the visitor, not a proxy.
 
+## Done after the first round
+
+- Managers can edit projects. Deleting and restoring stay admin only. A test
+  covers create, edit, delete and restore for every role.
+- The admin's "Include deleted" filter works. It was silently ignored before.
+- Search text is matched literally (`(` used to cause a 500), and `sortBy` accepts
+  only listed fields.
+- The seed script refuses to run in production, because it deletes all data.
+
 ## Known gaps, in priority order
 
-1. **Manager has no extra permission.** The rank middleware exists, but every
-   protected route needs Admin, so Manager equals Staff in practice. Decide the
-   rule (suggestion: managers may edit projects, only admins delete or restore),
-   then use `requireAtLeast(UserRole.MANAGER)` and test it.
-2. **Invite links are returned in the response.** Send them by email and store
+1. **Invite links are returned in the response.** Send them by email and store
    only a hash of the token.
-3. **Rate limits live in process memory**, so on serverless they reset and are not
+2. **Rate limits live in process memory**, so on serverless they reset and are not
    shared. Use a shared store such as Redis.
-4. **Search input goes into `$regex` unescaped**, and `sortBy` accepts any field.
-   Escape the first and allowlist the second.
-5. **The seed script deletes all users and projects.** Make it refuse to run in
-   production.
 
 ## Milestones
 
 | Milestone | Done when |
 |---|---|
-| 1. Permissions | Manager rule implemented; a test covers every role on every route |
+| 1. Invites | Emailed link, hashed token, resend and cancel |
 | 2. Sessions page | A user can list active sessions and end one of them |
 | 3. Audit log viewer | Admin can filter by user, action and date, with pagination |
 | 4. CI | Tests, type check and build run on every pull request |

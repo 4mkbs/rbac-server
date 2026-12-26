@@ -4,6 +4,12 @@ import { User, Project } from '../models';
 import { UserRole, UserStatus, ProjectStatus } from '../types/enums';
 
 const seedDatabase = async (): Promise<void> => {
+  // Seeding deletes every user and project first
+  if (config.nodeEnv === 'production') {
+    console.error('Refusing to seed: NODE_ENV is production');
+    process.exit(1);
+  }
+
   try {
     // Connect to MongoDB
     await mongoose.connect(config.mongodb.uri);

@@ -8,6 +8,7 @@ import {
   updateUserRoleValidator,
   updateUserStatusValidator,
   getUsersQueryValidator,
+  getInvitesQueryValidator,
 } from '../middleware';
 
 const router: Router = Router();
@@ -27,6 +28,8 @@ router.get(
 // GET /users/invites (Admin only)
 router.get(
   '/invites',
+  getInvitesQueryValidator,
+  validate,
   UserController.getInvites
 );
 

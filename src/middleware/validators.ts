@@ -1,6 +1,31 @@
 import { body, param, query, ValidationChain } from 'express-validator';
 import { UserRole, UserStatus, ProjectStatus } from '../types/enums';
 
+// Shared by every list route
+const paginationValidator: ValidationChain[] = [
+  query('page')
+    .optional()
+    .isInt({ min: 1 })
+    .withMessage('Page must be a positive integer')
+    .toInt(),
+  query('limit')
+    .optional()
+    .isInt({ min: 1, max: 100 })
+    .withMessage('Limit must be between 1 and 100')
+    .toInt(),
+];
+
+const sortValidator = (fields: string[]): ValidationChain[] => [
+  query('sortBy')
+    .optional()
+    .isIn(fields)
+    .withMessage(`sortBy must be one of: ${fields.join(', ')}`),
+  query('sortOrder')
+    .optional()
+    .isIn(['asc', 'desc'])
+    .withMessage('sortOrder must be asc or desc'),
+];
+
 // Auth Validators
 export const loginValidator: ValidationChain[] = [
   body('email')
@@ -65,16 +90,8 @@ export const updateUserStatusValidator: ValidationChain[] = [
 ];
 
 export const getUsersQueryValidator: ValidationChain[] = [
-  query('page')
-    .optional()
-    .isInt({ min: 1 })
-    .withMessage('Page must be a positive integer')
-    .toInt(),
-  query('limit')
-    .optional()
-    .isInt({ min: 1, max: 100 })
-    .withMessage('Limit must be between 1 and 100')
-    .toInt(),
+  ...sortValidator(['name', 'email', 'role', 'status', 'createdAt']),
+  ...paginationValidator,
   query('search')
     .optional()
     .trim()
@@ -88,6 +105,14 @@ export const getUsersQueryValidator: ValidationChain[] = [
     .optional()
     .isIn(Object.values(UserStatus))
     .withMessage(`Status must be one of: ${Object.values(UserStatus).join(', ')}`),
+];
+
+export const getInvitesQueryValidator: ValidationChain[] = [
+  ...paginationValidator,
+  query('status')
+    .optional()
+    .isIn(['pending', 'accepted', 'expired'])
+    .withMessage('Status must be one of: pending, accepted, expired'),
 ];
 
 // Project Validators
@@ -132,16 +157,8 @@ export const projectIdValidator: ValidationChain[] = [
 ];
 
 export const getProjectsQueryValidator: ValidationChain[] = [
-  query('page')
-    .optional()
-    .isInt({ min: 1 })
-    .withMessage('Page must be a positive integer')
-    .toInt(),
-  query('limit')
-    .optional()
-    .isInt({ min: 1, max: 100 })
-    .withMessage('Limit must be between 1 and 100')
-    .toInt(),
+  ...sortValidator(['name', 'status', 'createdAt', 'updatedAt']),
+  ...paginationValidator,
   query('search')
     .optional()
     .trim()

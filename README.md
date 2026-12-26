@@ -146,7 +146,7 @@ npm start
 | POST   | `/api/projects`             | Create project      | All   |
 | GET    | `/api/projects`             | Get all projects    | All   |
 | GET    | `/api/projects/:id`         | Get project by ID   | All   |
-| PATCH  | `/api/projects/:id`         | Update project      | Admin |
+| PATCH  | `/api/projects/:id`         | Update project      | Manager, Admin |
 | DELETE | `/api/projects/:id`         | Soft delete project | Admin |
 | PATCH  | `/api/projects/:id/restore` | Restore project     | Admin |
 
@@ -155,7 +155,7 @@ npm start
 | Role        | Permissions                                                |
 | ----------- | ---------------------------------------------------------- |
 | **ADMIN**   | Full access: manage users, invites, all project operations |
-| **MANAGER** | View users (self), create projects, view all projects      |
+| **MANAGER** | Create and edit projects, view all projects                |
 | **STAFF**   | Create projects, view all projects                         |
 
 ## Data Models

@@ -2,7 +2,7 @@ import { Response, NextFunction } from 'express';
 import { Project } from '../models';
 import { AuthenticatedRequest } from '../types';
 import { ProjectStatus, UserRole, AuditAction } from '../types/enums';
-import { AppError, createPaginatedResponse } from '../utils';
+import { AppError, createPaginatedResponse, escapeRegex } from '../utils';
 import { AuditService } from '../services';
 import mongoose from 'mongoose';
 
@@ -11,7 +11,7 @@ interface GetProjectsQuery {
   limit?: string;
   search?: string;
   status?: ProjectStatus;
-  includeDeleted?: string;
+  includeDeleted?: boolean;
   sortBy?: string;
   sortOrder?: 'asc' | 'desc';
 }
@@ -67,10 +67,10 @@ export class ProjectController {
         limit = '10',
         search,
         status,
-        includeDeleted = 'false',
+        includeDeleted = false,
         sortBy = 'createdAt',
         sortOrder = 'desc',
-      } = req.query as GetProjectsQuery;
+      } = req.query as unknown as GetProjectsQuery;
 
       const pageNum = parseInt(page, 10);
       const limitNum = parseInt(limit, 10);
@@ -80,16 +80,17 @@ export class ProjectController {
       const query: any = {};
 
       // Only admins can see deleted projects
-      if (includeDeleted === 'true' && req.user!.role === UserRole.ADMIN) {
+      if (includeDeleted && req.user!.role === UserRole.ADMIN) {
         // Show all including deleted
       } else {
         query.isDeleted = false;
       }
 
       if (search) {
+        const pattern = escapeRegex(search);
         query.$or = [
-          { name: { $regex: search, $options: 'i' } },
-          { description: { $regex: search, $options: 'i' } },
+          { name: { $regex: pattern, $options: 'i' } },
+          { description: { $regex: pattern, $options: 'i' } },
         ];
       }
 
@@ -149,7 +150,7 @@ export class ProjectController {
     }
   }
 
-  // PATCH /projects/:id (Admin only)
+  // PATCH /projects/:id (Manager and above)
   static async updateProject(
     req: AuthenticatedRequest,
     res: Response,

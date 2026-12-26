@@ -3,12 +3,14 @@ import { ProjectController } from '../controllers';
 import {
   authenticate,
   isAdmin,
+  requireAtLeast,
   validate,
   createProjectValidator,
   updateProjectValidator,
   projectIdValidator,
   getProjectsQueryValidator,
 } from '../middleware';
+import { UserRole } from '../types/enums';
 
 const router: Router = Router();
 
@@ -39,10 +41,10 @@ router.get(
   ProjectController.getProjectById
 );
 
-// PATCH /projects/:id (Admin only)
+// PATCH /projects/:id (Manager and above)
 router.patch(
   '/:id',
-  isAdmin,
+  requireAtLeast(UserRole.MANAGER),
   updateProjectValidator,
   validate,
   ProjectController.updateProject
