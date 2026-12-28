@@ -20,10 +20,8 @@ already issued.
 
 1. Set `JWT_SECRET` and `JWT_REFRESH_SECRET` on the backend. It no longer starts
    in production without them.
-2. In the frontend's Vercel project, set `VITE_API_URL=/api` or remove it. An
-   absolute backend URL makes the cookie third-party, and refresh will fail.
-3. Deploy backend and frontend together. Everyone has to sign in once.
-4. Check that rate limits count each visitor separately. The API now sits behind
+2. Deploy backend and frontend together. Everyone has to sign in once.
+3. Check that rate limits count each visitor separately. The API now sits behind
    the frontend's rewrite, so confirm `req.ip` is the visitor, not a proxy.
 
 ## Done after the first round
