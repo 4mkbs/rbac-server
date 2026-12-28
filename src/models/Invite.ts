@@ -7,7 +7,8 @@ export interface IInvite extends Document {
   role: UserRole;
   token: string;
   expiresAt: Date;
-  acceptedAt?: Date;
+  acceptedAt?: Date | null;
+  cancelledAt?: Date | null;
   createdBy: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -29,16 +30,23 @@ const inviteSchema = new Schema<IInvite>(
       enum: Object.values(UserRole),
       default: UserRole.STAFF,
     },
+    // SHA-256 of the token in the link. The field keeps its old name because
+    // existing databases have a unique index on it.
     token: {
       type: String,
       required: true,
       unique: true,
+      select: false,
     },
     expiresAt: {
       type: Date,
       required: true,
     },
     acceptedAt: {
+      type: Date,
+      default: null,
+    },
+    cancelledAt: {
       type: Date,
       default: null,
     },

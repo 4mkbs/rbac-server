@@ -1,2 +1,2 @@
-export { AuditService } from './AuditService';
+export { AuditService, AuditLogFilter } from './AuditService';
 export { TokenService, IssuedTokens } from './TokenService';

@@ -126,8 +126,18 @@ npm start
 | GET    | `/api/auth/validate-invite/:token` | Validate invite token | No    |
 | POST   | `/api/auth/register-via-invite`    | Register with invite  | No    |
 | POST   | `/api/auth/refresh-token`          | Refresh access token  | No    |
-| POST   | `/api/auth/logout`                 | Logout user           | Yes   |
+| POST   | `/api/auth/logout`                 | End this session      | Yes   |
 | GET    | `/api/auth/me`                     | Get current user      | Yes   |
+| POST   | `/api/auth/invites/:id/renew`      | Replace an invite link | Admin |
+| DELETE | `/api/auth/invites/:id`            | Cancel an invite      | Admin |
+| GET    | `/api/auth/sessions`               | List own sessions     | Yes   |
+| DELETE | `/api/auth/sessions/:id`           | End one other session | Yes   |
+| DELETE | `/api/auth/sessions`               | End all other sessions | Yes  |
+
+### Audit Log (Admin Only)
+
+`GET /api/audit-logs` returns entries newest first, with pagination. Optional
+filters: `action`, `user` (part of a name or email), `from`, and `to` (exclusive).
 
 ### Users (Admin Only)
 
@@ -192,9 +202,10 @@ npm start
 {
   email: string;
   role: 'ADMIN' | 'MANAGER' | 'STAFF';
-  token: string;
+  token: string; // SHA-256 hash
   expiresAt: Date;
   acceptedAt?: Date;
+  cancelledAt?: Date;
   createdBy: ObjectId;
 }
 ```
@@ -203,6 +214,8 @@ npm start
 
 - **JWT Authentication**: 1h access token in the response body; 7-day refresh token in an httpOnly, SameSite=Lax cookie
 - **Refresh token rotation**: Each refresh token works once; reusing an old one ends that session
+- **Sessions**: Users can see and end their sessions; ending one also stops its access token immediately
+- **Invites**: Only a hash of the token is stored, so the link is shown once
 - **CSRF**: Cookie routes require a trusted Origin header
 - **Password Hashing**: bcrypt with 12 salt rounds
 - **Rate Limiting**: 10 login attempts per 15 minutes

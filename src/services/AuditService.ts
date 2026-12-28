@@ -1,6 +1,7 @@
-import { AuditLog, IAuditLog } from '../models';
+import mongoose, { FilterQuery } from 'mongoose';
+import { AuditLog, IAuditLog, User } from '../models';
 import { AuditAction } from '../types/enums';
-import mongoose from 'mongoose';
+import { escapeRegex } from '../utils';
 
 interface CreateAuditLogParams {
   action: AuditAction;
@@ -10,6 +11,15 @@ interface CreateAuditLogParams {
   details?: Record<string, any>;
   ipAddress?: string;
   userAgent?: string;
+}
+
+export interface AuditLogFilter {
+  action?: AuditAction;
+  /** Part of the name or email of the person who acted. */
+  user?: string;
+  from?: Date;
+  /** Exclusive. */
+  to?: Date;
 }
 
 export class AuditService {
@@ -27,28 +37,39 @@ export class AuditService {
     return auditLog.save();
   }
 
-  static async getByUser(
-    userId: string,
-    page: number = 1,
-    limit: number = 20
+  static async list(
+    filter: AuditLogFilter,
+    page: number,
+    limit: number
   ): Promise<{ logs: IAuditLog[]; total: number }> {
-    const skip = (page - 1) * limit;
-    
+    const query: FilterQuery<IAuditLog> = {};
+
+    if (filter.action) {
+      query.action = filter.action;
+    }
+    if (filter.user) {
+      const pattern = { $regex: escapeRegex(filter.user), $options: 'i' };
+      query.userId = {
+        $in: await User.find({ $or: [{ name: pattern }, { email: pattern }] }).distinct('_id'),
+      };
+    }
+    if (filter.from || filter.to) {
+      query.createdAt = {
+        ...(filter.from && { $gte: filter.from }),
+        ...(filter.to && { $lt: filter.to }),
+      };
+    }
+
     const [logs, total] = await Promise.all([
-      AuditLog.find({ userId: new mongoose.Types.ObjectId(userId) })
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit),
-      AuditLog.countDocuments({ userId: new mongoose.Types.ObjectId(userId) }),
+      AuditLog.find(query)
+        // _id breaks ties so no entry repeats or disappears between pages
+        .sort({ createdAt: -1, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .populate('userId', 'name email'),
+      AuditLog.countDocuments(query),
     ]);
 
     return { logs, total };
-  }
-
-  static async getRecent(limit: number = 50): Promise<IAuditLog[]> {
-    return AuditLog.find()
-      .sort({ createdAt: -1 })
-      .limit(limit)
-      .populate('userId', 'name email');
   }
 }

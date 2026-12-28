@@ -5,6 +5,7 @@ import { UserRole, UserStatus, AuditAction } from '../types/enums';
 import {
   AppError,
   generateInviteToken,
+  hashInviteToken,
   getInviteExpiryDate,
   REFRESH_COOKIE,
   setRefreshCookie,
@@ -12,6 +13,35 @@ import {
 } from '../utils';
 import { config } from '../config';
 import { AuditService, TokenService } from '../services';
+
+const clientInfo = (req: Request) => ({
+  ipAddress: req.ip,
+  userAgent: req.get('User-Agent'),
+});
+
+const inviteLinkFor = (token: string): string =>
+  `${config.frontendUrl}/register?token=${token}`;
+
+const activeInvite = () => ({
+  acceptedAt: null,
+  cancelledAt: null,
+  expiresAt: { $gt: new Date() },
+});
+
+/** Throw if this address already has an account or another usable invite. */
+const assertCanInvite = async (email: string, exceptInviteId?: string): Promise<void> => {
+  if (await User.exists({ email })) {
+    throw AppError.conflict('User with this email already exists');
+  }
+  const other = await Invite.exists({
+    email,
+    ...activeInvite(),
+    ...(exceptInviteId && { _id: { $ne: exceptInviteId } }),
+  });
+  if (other) {
+    throw AppError.conflict('An active invite already exists for this email');
+  }
+};
 
 export class AuthController {
   // POST /auth/login
@@ -42,7 +72,7 @@ export class AuthController {
         throw AppError.unauthorized('Invalid email or password');
       }
 
-      const tokens = await TokenService.startSession(user);
+      const tokens = await TokenService.startSession(user, clientInfo(req));
 
       // Log audit
       await AuditService.log({
@@ -81,22 +111,7 @@ export class AuthController {
     try {
       const { email, role } = req.body;
 
-      // Check if user already exists
-      const existingUser = await User.findOne({ email });
-      if (existingUser) {
-        throw AppError.conflict('User with this email already exists');
-      }
-
-      // Check if there's an active invite for this email
-      const existingInvite = await Invite.findOne({
-        email,
-        acceptedAt: null,
-        expiresAt: { $gt: new Date() },
-      });
-
-      if (existingInvite) {
-        throw AppError.conflict('An active invite already exists for this email');
-      }
+      await assertCanInvite(email);
 
       // Create invite
       const token = generateInviteToken();
@@ -105,7 +120,7 @@ export class AuthController {
       const invite = new Invite({
         email,
         role,
-        token,
+        token: hashInviteToken(token),
         expiresAt,
         createdBy: req.user!.userId,
       });
@@ -123,8 +138,8 @@ export class AuthController {
         userAgent: req.get('User-Agent'),
       });
 
-      // In real application, send email here
-      // For simulation, return token in response
+      // Nothing is emailed. The admin passes the link on, and it is shown only
+      // here because the database keeps just the hash.
       res.status(201).json({
         success: true,
         message: 'Invite created successfully',
@@ -133,13 +148,83 @@ export class AuthController {
             id: invite._id,
             email: invite.email,
             role: invite.role,
-            token: invite.token, // In production, don't return token - send via email
             expiresAt: invite.expiresAt,
           },
-          // Simulated invite link
-          inviteLink: `${config.frontendUrl}/register?token=${token}`,
+          inviteLink: inviteLinkFor(token),
         },
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // POST /auth/invites/:id/renew (Admin only)
+  static async renewInvite(
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const invite = await Invite.findOne({
+        _id: req.params.id,
+        acceptedAt: null,
+        cancelledAt: null,
+      });
+      if (!invite) {
+        throw AppError.notFound('Invite not found, or already accepted or cancelled');
+      }
+      await assertCanInvite(invite.email, invite._id.toString());
+
+      // Replacing the hash makes the previous link stop working
+      const token = generateInviteToken();
+      invite.token = hashInviteToken(token);
+      invite.expiresAt = getInviteExpiryDate(config.invite.expiryHours);
+      await invite.save();
+
+      await AuditService.log({
+        action: AuditAction.INVITE_RENEWED,
+        userId: req.user!.userId,
+        targetId: invite._id.toString(),
+        targetType: 'Invite',
+        details: { email: invite.email, role: invite.role },
+        ...clientInfo(req),
+      });
+
+      res.json({
+        success: true,
+        message: 'New invite link created',
+        data: { inviteLink: inviteLinkFor(token), expiresAt: invite.expiresAt },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // DELETE /auth/invites/:id (Admin only)
+  static async cancelInvite(
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const invite = await Invite.findOneAndUpdate(
+        { _id: req.params.id, acceptedAt: null, cancelledAt: null },
+        { cancelledAt: new Date() }
+      );
+      if (!invite) {
+        throw AppError.notFound('Invite not found, or already accepted or cancelled');
+      }
+
+      await AuditService.log({
+        action: AuditAction.INVITE_CANCELLED,
+        userId: req.user!.userId,
+        targetId: invite._id.toString(),
+        targetType: 'Invite',
+        details: { email: invite.email, role: invite.role },
+        ...clientInfo(req),
+      });
+
+      res.json({ success: true, message: 'Invite cancelled' });
     } catch (error) {
       next(error);
     }
@@ -156,8 +241,9 @@ export class AuthController {
 
       // Find valid invite
       const invite = await Invite.findOne({
-        token,
+        token: hashInviteToken(token),
         acceptedAt: null,
+        cancelledAt: null,
       });
 
       if (!invite) {
@@ -191,7 +277,7 @@ export class AuthController {
       invite.acceptedAt = new Date();
       await invite.save();
 
-      const tokens = await TokenService.startSession(user);
+      const tokens = await TokenService.startSession(user, clientInfo(req));
 
       // Log audit
       await AuditService.log({
@@ -246,7 +332,10 @@ export class AuthController {
         throw AppError.unauthorized('Refresh token is required');
       }
 
-      const { user, tokens } = await TokenService.rotate(currentToken);
+      const { user, tokens } = await TokenService.rotate(
+        currentToken,
+        clientInfo(req)
+      );
 
       setRefreshCookie(res, tokens.refreshToken, tokens.refreshExpiresAt);
       res.json({
@@ -275,10 +364,8 @@ export class AuthController {
     next: NextFunction
   ): Promise<void> {
     try {
-      // Increment token version to invalidate every token of this user
-      await User.findByIdAndUpdate(req.user!.userId, {
-        $inc: { tokenVersion: 1 },
-      });
+      // Other devices stay signed in. They are listed on the sessions page.
+      await TokenService.end(req.user!.userId, req.user!.sessionId);
 
       // Log audit
       await AuditService.log({
@@ -293,6 +380,85 @@ export class AuthController {
         success: true,
         message: 'Logged out successfully',
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // GET /auth/sessions
+  static async getSessions(
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const sessions = await TokenService.listActive(req.user!.userId);
+
+      res.json({
+        success: true,
+        data: sessions.map((session) => ({
+          id: session._id,
+          ipAddress: session.ipAddress,
+          userAgent: session.userAgent,
+          signedInAt: session.createdAt,
+          lastUsedAt: session.updatedAt,
+          isCurrent: session._id.toString() === req.user!.sessionId,
+        })),
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // DELETE /auth/sessions/:id
+  static async endSession(
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { id } = req.params;
+      if (id === req.user!.sessionId) {
+        throw AppError.badRequest('Use sign out to end the current session');
+      }
+      if (!(await TokenService.end(req.user!.userId, id))) {
+        throw AppError.notFound('Session not found');
+      }
+
+      await AuditService.log({
+        action: AuditAction.SESSION_ENDED,
+        userId: req.user!.userId,
+        targetId: id,
+        targetType: 'Session',
+        ...clientInfo(req),
+      });
+
+      res.json({ success: true, message: 'Session ended' });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // DELETE /auth/sessions (every session except the current one)
+  static async endOtherSessions(
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const ended = await TokenService.endAll(req.user!.userId, req.user!.sessionId);
+
+      if (ended > 0) {
+        await AuditService.log({
+          action: AuditAction.SESSION_ENDED,
+          userId: req.user!.userId,
+          targetType: 'Session',
+          details: { ended },
+          ...clientInfo(req),
+        });
+      }
+
+      res.json({ success: true, message: 'Other sessions ended', data: { ended } });
     } catch (error) {
       next(error);
     }
@@ -339,8 +505,9 @@ export class AuthController {
       const { token } = req.params;
 
       const invite = await Invite.findOne({
-        token,
+        token: hashInviteToken(token),
         acceptedAt: null,
+        cancelledAt: null,
       });
 
       if (!invite) {

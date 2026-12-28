@@ -3,7 +3,7 @@ import { User } from '../models';
 import { AuthenticatedRequest } from '../types';
 import { UserRole, UserStatus, AuditAction } from '../types/enums';
 import { AppError, createPaginatedResponse, escapeRegex } from '../utils';
-import { AuditService } from '../services';
+import { AuditService, TokenService } from '../services';
 import mongoose from 'mongoose';
 
 interface GetUsersQuery {
@@ -177,6 +177,10 @@ export class UserController {
 
       await user.save();
 
+      if (status === UserStatus.INACTIVE) {
+        await TokenService.endAll(id);
+      }
+
       // Log audit
       await AuditService.log({
         action: AuditAction.USER_STATUS_CHANGED,
@@ -220,12 +224,16 @@ export class UserController {
       
       if (status === 'pending') {
         query.acceptedAt = null;
+        query.cancelledAt = null;
         query.expiresAt = { $gt: new Date() };
       } else if (status === 'accepted') {
         query.acceptedAt = { $ne: null };
       } else if (status === 'expired') {
         query.acceptedAt = null;
+        query.cancelledAt = null;
         query.expiresAt = { $lte: new Date() };
+      } else if (status === 'cancelled') {
+        query.cancelledAt = { $ne: null };
       }
 
       const { Invite } = await import('../models');

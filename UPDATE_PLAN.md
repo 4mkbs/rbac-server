@@ -35,10 +35,20 @@ already issued.
   only listed fields.
 - The seed script refuses to run in production, because it deletes all data.
 
+- Invites store only a hash of the token. An admin can create a new link, which
+  replaces the old one, or cancel an invite.
+- Users can list their sessions and end them. Ending a session stops its access
+  token at once. Signing out now ends only the current session.
+- Admins can browse the audit log by person, action and date.
+- Tests, type check and build run on every pull request.
+
+Pending invites created before this change stop working, because the database
+held the token itself. Use **New link** on each of them after deploying.
+
 ## Known gaps, in priority order
 
-1. **Invite links are returned in the response.** Send them by email and store
-   only a hash of the token.
+1. **Invite links are not emailed.** The admin copies the link and sends it.
+   Emailing needs a mail provider and a verified domain.
 2. **Rate limits live in process memory**, so on serverless they reset and are not
    shared. Use a shared store such as Redis.
 
@@ -46,11 +56,9 @@ already issued.
 
 | Milestone | Done when |
 |---|---|
-| 1. Invites | Emailed link, hashed token, resend and cancel |
-| 2. Sessions page | A user can list active sessions and end one of them |
-| 3. Audit log viewer | Admin can filter by user, action and date, with pagination |
-| 4. CI | Tests, type check and build run on every pull request |
-| 5. Docs | OpenAPI page, screenshots, and a short note on why rotation works this way |
+| 1. Shared rate limits | Limits hold across serverless instances |
+| 2. Invite email | The link reaches the invited person without the admin copying it |
+| 3. Docs | OpenAPI page, screenshots, and a short note on why rotation works this way |
 
 ## Interview notes
 

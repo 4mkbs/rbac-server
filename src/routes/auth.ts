@@ -8,6 +8,8 @@ import {
   inviteLimiter,
   loginValidator,
   inviteValidator,
+  inviteIdValidator,
+  sessionIdValidator,
   registerViaInviteValidator,
   requireTrustedOrigin,
   rejectUntrustedOrigin,
@@ -34,6 +36,27 @@ router.post(
   inviteValidator,
   validate,
   AuthController.createInvite
+);
+
+// POST /auth/invites/:id/renew (Admin only)
+router.post(
+  '/invites/:id/renew',
+  inviteLimiter,
+  authenticate,
+  isAdmin,
+  inviteIdValidator,
+  validate,
+  AuthController.renewInvite
+);
+
+// DELETE /auth/invites/:id (Admin only)
+router.delete(
+  '/invites/:id',
+  authenticate,
+  isAdmin,
+  inviteIdValidator,
+  validate,
+  AuthController.cancelInvite
 );
 
 // GET /auth/validate-invite/:token
@@ -65,6 +88,21 @@ router.post(
   requireTrustedOrigin,
   authenticate,
   AuthController.logout
+);
+
+// GET /auth/sessions
+router.get('/sessions', authenticate, AuthController.getSessions);
+
+// DELETE /auth/sessions (every session except the current one)
+router.delete('/sessions', authenticate, AuthController.endOtherSessions);
+
+// DELETE /auth/sessions/:id
+router.delete(
+  '/sessions/:id',
+  authenticate,
+  sessionIdValidator,
+  validate,
+  AuthController.endSession
 );
 
 // GET /auth/me

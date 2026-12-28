@@ -1,5 +1,5 @@
 import { body, param, query, ValidationChain } from 'express-validator';
-import { UserRole, UserStatus, ProjectStatus } from '../types/enums';
+import { AuditAction, UserRole, UserStatus, ProjectStatus } from '../types/enums';
 
 // Shared by every list route
 const paginationValidator: ValidationChain[] = [
@@ -68,6 +68,18 @@ export const registerViaInviteValidator: ValidationChain[] = [
     .withMessage('Password must contain at least one uppercase letter, one lowercase letter, and one number'),
 ];
 
+export const inviteIdValidator: ValidationChain[] = [
+  param('id')
+    .isMongoId()
+    .withMessage('Invalid invite ID'),
+];
+
+export const sessionIdValidator: ValidationChain[] = [
+  param('id')
+    .isMongoId()
+    .withMessage('Invalid session ID'),
+];
+
 // User Validators
 export const userIdValidator: ValidationChain[] = [
   param('id')
@@ -111,8 +123,30 @@ export const getInvitesQueryValidator: ValidationChain[] = [
   ...paginationValidator,
   query('status')
     .optional()
-    .isIn(['pending', 'accepted', 'expired'])
-    .withMessage('Status must be one of: pending, accepted, expired'),
+    .isIn(['pending', 'accepted', 'expired', 'cancelled'])
+    .withMessage('Status must be one of: pending, accepted, expired, cancelled'),
+];
+
+export const getAuditLogsQueryValidator: ValidationChain[] = [
+  ...paginationValidator,
+  query('action')
+    .optional()
+    .isIn(Object.values(AuditAction))
+    .withMessage('Unknown action'),
+  query('user')
+    .optional()
+    .isString()
+    .withMessage('User must be text')
+    .bail()
+    .trim()
+    .isLength({ max: 100 })
+    .withMessage('User search too long'),
+  ...['from', 'to'].map((field) =>
+    query(field)
+      .optional()
+      .isISO8601({ strict: true })
+      .withMessage(`${field} must be an ISO 8601 date`)
+  ),
 ];
 
 // Project Validators

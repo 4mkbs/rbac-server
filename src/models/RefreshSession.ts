@@ -11,6 +11,10 @@ export interface IRefreshSession extends Document {
   currentTokenHash: string;
   expiresAt: Date;
   revokedAt: Date | null;
+  ipAddress?: string;
+  userAgent?: string;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 const refreshSessionSchema = new Schema<IRefreshSession>(
@@ -19,6 +23,8 @@ const refreshSessionSchema = new Schema<IRefreshSession>(
     currentTokenHash: { type: String, required: true },
     expiresAt: { type: Date, required: true },
     revokedAt: { type: Date, default: null },
+    ipAddress: { type: String },
+    userAgent: { type: String, maxlength: 500 },
   },
   { timestamps: true }
 );

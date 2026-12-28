@@ -3,6 +3,7 @@ import { AppError, verifyAccessToken } from '../utils';
 import { AuthenticatedRequest, JwtPayload } from '../types';
 import { User } from '../models';
 import { UserStatus } from '../types/enums';
+import { TokenService } from '../services';
 
 export const authenticate = async (
   req: AuthenticatedRequest,
@@ -24,8 +25,16 @@ export const authenticate = async (
     
     const decoded = verifyAccessToken(token) as JwtPayload;
     
+    // Tokens issued before sessions were tracked carry no session id
+    if (!decoded.sessionId) {
+      throw AppError.unauthorized('Token has been revoked');
+    }
+
     // Check if user still exists and is active
-    const user = await User.findById(decoded.userId);
+    const [user, sessionIsActive] = await Promise.all([
+      User.findById(decoded.userId),
+      TokenService.isActive(decoded.sessionId),
+    ]);
     
     if (!user) {
       throw AppError.unauthorized('User no longer exists');
@@ -35,8 +44,9 @@ export const authenticate = async (
       throw AppError.forbidden('Your account has been deactivated');
     }
     
-    // Logout bumps tokenVersion, which also ends access tokens already issued
-    if (user.tokenVersion !== decoded.tokenVersion) {
+    // Ending a session or deactivating the account also ends access tokens
+    // that were already issued
+    if (!sessionIsActive || user.tokenVersion !== decoded.tokenVersion) {
       throw AppError.unauthorized('Token has been revoked');
     }
 
@@ -46,6 +56,7 @@ export const authenticate = async (
       email: user.email,
       role: user.role,
       tokenVersion: user.tokenVersion,
+      sessionId: decoded.sessionId,
     };
     next();
   } catch (error: any) {

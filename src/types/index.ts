@@ -6,6 +6,7 @@ export interface JwtPayload {
   email: string;
   role: UserRole;
   tokenVersion: number;
+  sessionId: string;
 }
 
 export interface RefreshTokenPayload {

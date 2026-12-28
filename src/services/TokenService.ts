@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'crypto';
 import mongoose from 'mongoose';
-import { IUser, RefreshSession, User } from '../models';
+import { IRefreshSession, IUser, RefreshSession, User } from '../models';
 import { UserStatus } from '../types/enums';
 import {
   AppError,
@@ -14,6 +14,16 @@ export interface IssuedTokens {
   refreshToken: string;
   refreshExpiresAt: Date;
 }
+
+export interface ClientInfo {
+  ipAddress?: string;
+  userAgent?: string;
+}
+
+const clientFields = (client: ClientInfo): ClientInfo => ({
+  ipAddress: client.ipAddress,
+  userAgent: client.userAgent?.slice(0, 500),
+});
 
 const hashTokenId = (tokenId: string): string =>
   createHash('sha256').update(tokenId).digest('hex');
@@ -33,6 +43,7 @@ const signTokens = (user: IUser, sessionId: string, tokenId: string): IssuedToke
       email: user.email,
       role: user.role,
       tokenVersion: user.tokenVersion,
+      sessionId,
     }),
     refreshToken,
     refreshExpiresAt: new Date(verifyRefreshToken(refreshToken).exp * 1000),
@@ -41,7 +52,7 @@ const signTokens = (user: IUser, sessionId: string, tokenId: string): IssuedToke
 
 export class TokenService {
   /** Start a new session after login or registration. */
-  static async startSession(user: IUser): Promise<IssuedTokens> {
+  static async startSession(user: IUser, client: ClientInfo): Promise<IssuedTokens> {
     const sessionId = new mongoose.Types.ObjectId();
     const tokenId = randomUUID();
     const tokens = signTokens(user, sessionId.toString(), tokenId);
@@ -51,13 +62,17 @@ export class TokenService {
       userId: user._id,
       currentTokenHash: hashTokenId(tokenId),
       expiresAt: tokens.refreshExpiresAt,
+      ...clientFields(client),
     });
 
     return tokens;
   }
 
   /** Exchange a refresh token for a new pair. Each refresh token works once. */
-  static async rotate(token: string): Promise<{ user: IUser; tokens: IssuedTokens }> {
+  static async rotate(
+    token: string,
+    client: ClientInfo
+  ): Promise<{ user: IUser; tokens: IssuedTokens }> {
     let decoded;
     try {
       decoded = verifyRefreshToken(token);
@@ -93,6 +108,7 @@ export class TokenService {
       {
         currentTokenHash: hashTokenId(nextTokenId),
         expiresAt: tokens.refreshExpiresAt,
+        ...clientFields(client),
       }
     );
 
@@ -107,5 +123,39 @@ export class TokenService {
     }
 
     return { user, tokens };
+  }
+
+  static async isActive(sessionId: string): Promise<boolean> {
+    return (await RefreshSession.exists({ _id: sessionId, revokedAt: null })) !== null;
+  }
+
+  static async listActive(userId: string): Promise<IRefreshSession[]> {
+    return RefreshSession.find({
+      userId,
+      revokedAt: null,
+      expiresAt: { $gt: new Date() },
+    }).sort({ updatedAt: -1 });
+  }
+
+  /** End one session of this user. Returns false if there is no such session. */
+  static async end(userId: string, sessionId: string): Promise<boolean> {
+    const result = await RefreshSession.updateOne(
+      { _id: sessionId, userId, revokedAt: null },
+      { revokedAt: new Date() }
+    );
+    return result.modifiedCount === 1;
+  }
+
+  /** End every session of this user, optionally keeping one. */
+  static async endAll(userId: string, exceptSessionId?: string): Promise<number> {
+    const result = await RefreshSession.updateMany(
+      {
+        userId,
+        revokedAt: null,
+        ...(exceptSessionId && { _id: { $ne: exceptSessionId } }),
+      },
+      { revokedAt: new Date() }
+    );
+    return result.modifiedCount;
   }
 }
