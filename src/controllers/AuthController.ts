@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { User, Invite } from '../models';
+import { IUser, Invite, Organization, User } from '../models';
 import { AuthenticatedRequest } from '../types';
 import { UserRole, UserStatus, AuditAction } from '../types/enums';
 import {
@@ -10,6 +10,7 @@ import {
   REFRESH_COOKIE,
   setRefreshCookie,
   clearRefreshCookie,
+  inTransaction,
 } from '../utils';
 import { config } from '../config';
 import { AuditService, TokenService } from '../services';
@@ -18,6 +19,19 @@ const clientInfo = (req: Request) => ({
   ipAddress: req.ip,
   userAgent: req.get('User-Agent'),
 });
+
+/** The signed-in person, as the client sees them. */
+const accountOf = async (user: IUser) => {
+  const organization = await Organization.findById(user.organizationId);
+  return {
+    id: user._id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    status: user.status,
+    organization: { id: user.organizationId, name: organization?.name },
+  };
+};
 
 const inviteLinkFor = (token: string): string =>
   `${config.frontendUrl}/register?token=${token}`;
@@ -76,6 +90,7 @@ export class AuthController {
 
       // Log audit
       await AuditService.log({
+        organizationId: user.organizationId.toString(),
         action: AuditAction.USER_LOGIN,
         userId: user._id.toString(),
         ipAddress: req.ip,
@@ -87,13 +102,7 @@ export class AuthController {
         success: true,
         message: 'Login successful',
         data: {
-          user: {
-            id: user._id,
-            name: user.name,
-            email: user.email,
-            role: user.role,
-            status: user.status,
-          },
+          user: await accountOf(user),
           accessToken: tokens.accessToken,
         },
       });
@@ -102,7 +111,59 @@ export class AuthController {
     }
   }
 
-  // POST /auth/invite (Admin only)
+  // POST /auth/register (new organization, and its first owner)
+  static async register(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { organizationName, name, email, password } = req.body;
+
+      if (await User.exists({ email })) {
+        throw AppError.conflict('An account with this email already exists');
+      }
+
+      const user = await inTransaction(async (session) => {
+        const organization = new Organization({ name: organizationName });
+        await organization.save({ session });
+        const owner = new User({
+          organizationId: organization._id,
+          name,
+          email,
+          password,
+          role: UserRole.OWNER,
+          invitedAt: new Date(),
+        });
+        await owner.save({ session });
+        await AuditService.log(
+          {
+            organizationId: organization._id.toString(),
+            action: AuditAction.ORGANIZATION_CREATED,
+            userId: owner._id.toString(),
+            targetId: organization._id.toString(),
+            targetType: 'Organization',
+            details: { name: organizationName },
+            ...clientInfo(req),
+          },
+          session
+        );
+        return owner;
+      });
+
+      const tokens = await TokenService.startSession(user, clientInfo(req));
+      setRefreshCookie(res, tokens.refreshToken, tokens.refreshExpiresAt);
+      res.status(201).json({
+        success: true,
+        message: 'Organization created',
+        data: { user: await accountOf(user), accessToken: tokens.accessToken },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // POST /auth/invite (Owner only)
   static async createInvite(
     req: AuthenticatedRequest,
     res: Response,
@@ -118,6 +179,7 @@ export class AuthController {
       const expiresAt = getInviteExpiryDate(config.invite.expiryHours);
 
       const invite = new Invite({
+        organizationId: req.user!.organizationId,
         email,
         role,
         token: hashInviteToken(token),
@@ -129,6 +191,7 @@ export class AuthController {
 
       // Log audit
       await AuditService.log({
+        organizationId: req.user!.organizationId,
         action: AuditAction.INVITE_CREATED,
         userId: req.user!.userId,
         targetId: invite._id.toString(),
@@ -138,7 +201,7 @@ export class AuthController {
         userAgent: req.get('User-Agent'),
       });
 
-      // Nothing is emailed. The admin passes the link on, and it is shown only
+      // Nothing is emailed. The owner passes the link on, and it is shown only
       // here because the database keeps just the hash.
       res.status(201).json({
         success: true,
@@ -158,7 +221,7 @@ export class AuthController {
     }
   }
 
-  // POST /auth/invites/:id/renew (Admin only)
+  // POST /auth/invites/:id/renew (Owner only)
   static async renewInvite(
     req: AuthenticatedRequest,
     res: Response,
@@ -167,6 +230,7 @@ export class AuthController {
     try {
       const invite = await Invite.findOne({
         _id: req.params.id,
+        organizationId: req.user!.organizationId,
         acceptedAt: null,
         cancelledAt: null,
       });
@@ -182,6 +246,7 @@ export class AuthController {
       await invite.save();
 
       await AuditService.log({
+        organizationId: req.user!.organizationId,
         action: AuditAction.INVITE_RENEWED,
         userId: req.user!.userId,
         targetId: invite._id.toString(),
@@ -200,7 +265,7 @@ export class AuthController {
     }
   }
 
-  // DELETE /auth/invites/:id (Admin only)
+  // DELETE /auth/invites/:id (Owner only)
   static async cancelInvite(
     req: AuthenticatedRequest,
     res: Response,
@@ -208,7 +273,12 @@ export class AuthController {
   ): Promise<void> {
     try {
       const invite = await Invite.findOneAndUpdate(
-        { _id: req.params.id, acceptedAt: null, cancelledAt: null },
+        {
+          _id: req.params.id,
+          organizationId: req.user!.organizationId,
+          acceptedAt: null,
+          cancelledAt: null,
+        },
         { cancelledAt: new Date() }
       );
       if (!invite) {
@@ -216,6 +286,7 @@ export class AuthController {
       }
 
       await AuditService.log({
+        organizationId: req.user!.organizationId,
         action: AuditAction.INVITE_CANCELLED,
         userId: req.user!.userId,
         targetId: invite._id.toString(),
@@ -263,6 +334,7 @@ export class AuthController {
 
       // Create user
       const user = new User({
+        organizationId: invite.organizationId,
         name,
         email: invite.email,
         password,
@@ -281,6 +353,7 @@ export class AuthController {
 
       // Log audit
       await AuditService.log({
+        organizationId: user.organizationId.toString(),
         action: AuditAction.USER_CREATED,
         userId: user._id.toString(),
         targetId: user._id.toString(),
@@ -291,6 +364,7 @@ export class AuthController {
       });
 
       await AuditService.log({
+        organizationId: user.organizationId.toString(),
         action: AuditAction.INVITE_ACCEPTED,
         userId: user._id.toString(),
         targetId: invite._id.toString(),
@@ -304,13 +378,7 @@ export class AuthController {
         success: true,
         message: 'Registration successful',
         data: {
-          user: {
-            id: user._id,
-            name: user.name,
-            email: user.email,
-            role: user.role,
-            status: user.status,
-          },
+          user: await accountOf(user),
           accessToken: tokens.accessToken,
         },
       });
@@ -342,13 +410,7 @@ export class AuthController {
         success: true,
         message: 'Token refreshed successfully',
         data: {
-          user: {
-            id: user._id,
-            name: user.name,
-            email: user.email,
-            role: user.role,
-            status: user.status,
-          },
+          user: await accountOf(user),
           accessToken: tokens.accessToken,
         },
       });
@@ -369,6 +431,7 @@ export class AuthController {
 
       // Log audit
       await AuditService.log({
+        organizationId: req.user!.organizationId,
         action: AuditAction.USER_LOGOUT,
         userId: req.user!.userId,
         ipAddress: req.ip,
@@ -426,6 +489,7 @@ export class AuthController {
       }
 
       await AuditService.log({
+        organizationId: req.user!.organizationId,
         action: AuditAction.SESSION_ENDED,
         userId: req.user!.userId,
         targetId: id,
@@ -450,6 +514,7 @@ export class AuthController {
 
       if (ended > 0) {
         await AuditService.log({
+          organizationId: req.user!.organizationId,
           action: AuditAction.SESSION_ENDED,
           userId: req.user!.userId,
           targetType: 'Session',
@@ -480,14 +545,7 @@ export class AuthController {
       res.json({
         success: true,
         data: {
-          user: {
-            id: user._id,
-            name: user.name,
-            email: user.email,
-            role: user.role,
-            status: user.status,
-            createdAt: user.createdAt,
-          },
+          user: await accountOf(user),
         },
       });
     } catch (error) {

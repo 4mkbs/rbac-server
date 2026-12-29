@@ -1,10 +1,9 @@
 import { Response, NextFunction } from 'express';
-import { User } from '../models';
+import { Invite, User } from '../models';
 import { AuthenticatedRequest } from '../types';
 import { UserRole, UserStatus, AuditAction } from '../types/enums';
 import { AppError, createPaginatedResponse, escapeRegex } from '../utils';
 import { AuditService, TokenService } from '../services';
-import mongoose from 'mongoose';
 
 interface GetUsersQuery {
   page?: string;
@@ -17,7 +16,7 @@ interface GetUsersQuery {
 }
 
 export class UserController {
-  // GET /users (Admin only, paginated)
+  // GET /users (Owner only, paginated)
   static async getUsers(
     req: AuthenticatedRequest,
     res: Response,
@@ -39,7 +38,7 @@ export class UserController {
       const skip = (pageNum - 1) * limitNum;
 
       // Build query
-      const query: any = {};
+      const query: any = { organizationId: req.user!.organizationId };
 
       if (search) {
         const pattern = escapeRegex(search);
@@ -85,7 +84,7 @@ export class UserController {
     try {
       const { id } = req.params;
 
-      const user = await User.findById(id);
+      const user = await User.findOne({ _id: id, organizationId: req.user!.organizationId });
 
       if (!user) {
         throw AppError.notFound('User not found');
@@ -100,7 +99,7 @@ export class UserController {
     }
   }
 
-  // PATCH /users/:id/role (Admin only)
+  // PATCH /users/:id/role (Owner only)
   static async updateUserRole(
     req: AuthenticatedRequest,
     res: Response,
@@ -115,7 +114,7 @@ export class UserController {
         throw AppError.badRequest('You cannot change your own role');
       }
 
-      const user = await User.findById(id);
+      const user = await User.findOne({ _id: id, organizationId: req.user!.organizationId });
 
       if (!user) {
         throw AppError.notFound('User not found');
@@ -127,6 +126,7 @@ export class UserController {
 
       // Log audit
       await AuditService.log({
+        organizationId: req.user!.organizationId,
         action: AuditAction.USER_ROLE_CHANGED,
         userId: req.user!.userId,
         targetId: user._id.toString(),
@@ -146,7 +146,7 @@ export class UserController {
     }
   }
 
-  // PATCH /users/:id/status (Admin only)
+  // PATCH /users/:id/status (Owner only)
   static async updateUserStatus(
     req: AuthenticatedRequest,
     res: Response,
@@ -161,7 +161,7 @@ export class UserController {
         throw AppError.badRequest('You cannot change your own status');
       }
 
-      const user = await User.findById(id);
+      const user = await User.findOne({ _id: id, organizationId: req.user!.organizationId });
 
       if (!user) {
         throw AppError.notFound('User not found');
@@ -183,6 +183,7 @@ export class UserController {
 
       // Log audit
       await AuditService.log({
+        organizationId: req.user!.organizationId,
         action: AuditAction.USER_STATUS_CHANGED,
         userId: req.user!.userId,
         targetId: user._id.toString(),
@@ -202,7 +203,7 @@ export class UserController {
     }
   }
 
-  // GET /users/invites (Admin only)
+  // GET /users/invites (Owner only)
   static async getInvites(
     req: AuthenticatedRequest,
     res: Response,
@@ -220,7 +221,7 @@ export class UserController {
       const skip = (pageNum - 1) * limitNum;
 
       // Build query based on status filter
-      const query: any = {};
+      const query: any = { organizationId: req.user!.organizationId };
       
       if (status === 'pending') {
         query.acceptedAt = null;
@@ -236,8 +237,6 @@ export class UserController {
         query.cancelledAt = { $ne: null };
       }
 
-      const { Invite } = await import('../models');
-      
       const [invites, total] = await Promise.all([
         Invite.find(query)
           .sort({ createdAt: -1 })

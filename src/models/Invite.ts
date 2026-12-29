@@ -3,6 +3,7 @@ import { UserRole } from '../types/enums';
 
 export interface IInvite extends Document {
   _id: mongoose.Types.ObjectId;
+  organizationId: mongoose.Types.ObjectId;
   email: string;
   role: UserRole;
   token: string;
@@ -18,6 +19,11 @@ export interface IInvite extends Document {
 
 const inviteSchema = new Schema<IInvite>(
   {
+    organizationId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Organization',
+      required: true,
+    },
     email: {
       type: String,
       required: [true, 'Email is required'],
@@ -28,7 +34,7 @@ const inviteSchema = new Schema<IInvite>(
     role: {
       type: String,
       enum: Object.values(UserRole),
-      default: UserRole.STAFF,
+      default: UserRole.MEMBER,
     },
     // SHA-256 of the token in the link. The field keeps its old name because
     // existing databases have a unique index on it.
@@ -78,6 +84,7 @@ inviteSchema.methods.isAccepted = function (): boolean {
 };
 
 // Index for faster lookups (token index already created by unique: true)
+inviteSchema.index({ organizationId: 1, createdAt: -1 });
 inviteSchema.index({ email: 1 });
 inviteSchema.index({ expiresAt: 1 });
 

@@ -19,6 +19,7 @@ export class AuditController {
       const limitNum = parseInt(limit, 10);
 
       const { logs, total } = await AuditService.list(
+        req.user!.organizationId,
         {
           action: action as AuditLogFilter['action'],
           user,

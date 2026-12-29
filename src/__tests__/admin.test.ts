@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { Types } from 'mongoose';
 import app from '../app';
 import { AuditLog, Invite, User } from '../models';
 import { AuditAction, UserRole, UserStatus } from '../types/enums';
@@ -22,12 +23,14 @@ const signIn = async (email: string, userAgent = 'Laptop') => {
 const call = (token: string, method: 'get' | 'post' | 'patch' | 'delete', path: string) =>
   request(app)[method](`/api${path}`).set('Authorization', `Bearer ${token}`);
 
-let admin: string;
-let staff: string;
+const organizationId = new Types.ObjectId();
+let owner: string;
+let member: string;
 
 beforeEach(async () => {
-  for (const role of [UserRole.ADMIN, UserRole.STAFF]) {
+  for (const role of [UserRole.OWNER, UserRole.MEMBER]) {
     await User.create({
+      organizationId,
       name: `${role} person`,
       email: `${role.toLowerCase()}@example.com`,
       password: PASSWORD,
@@ -36,13 +39,13 @@ beforeEach(async () => {
       invitedAt: new Date(),
     });
   }
-  admin = (await signIn('admin@example.com')).token;
-  staff = (await signIn('staff@example.com')).token;
+  owner = (await signIn('owner@example.com')).token;
+  member = (await signIn('member@example.com')).token;
 });
 
 describe('invites', () => {
   const invite = (email = 'new@example.com') =>
-    call(admin, 'post', '/auth/invite').send({ email, role: UserRole.STAFF });
+    call(owner, 'post', '/auth/invite').send({ email, role: UserRole.MEMBER });
   const tokenIn = (res: request.Response): string =>
     new URL(res.body.data.inviteLink).searchParams.get('token')!;
   const register = (token: string) =>
@@ -59,7 +62,7 @@ describe('invites', () => {
     expect(stored!.token).toMatch(/^[0-9a-f]{64}$/);
     expect(stored!.token).not.toBe(tokenIn(res));
 
-    const list = await call(admin, 'get', '/users/invites');
+    const list = await call(owner, 'get', '/users/invites');
     expect(list.body.data).toHaveLength(1);
     expect(list.body.data[0].token).toBeUndefined();
     // The stored value must not work as a token
@@ -79,25 +82,25 @@ describe('invites', () => {
     await Invite.updateOne({ _id: id }, { expiresAt: new Date(0) });
     expect((await register(tokenIn(created))).status).toBe(400);
 
-    const renewed = await call(admin, 'post', `/auth/invites/${id}/renew`);
+    const renewed = await call(owner, 'post', `/auth/invites/${id}/renew`);
     expect(renewed.status).toBe(200);
     expect((await register(tokenIn(created))).status).toBe(404);
     expect((await register(tokenIn(renewed))).status).toBe(201);
-    expect((await call(admin, 'post', `/auth/invites/${id}/renew`)).status).toBe(404);
+    expect((await call(owner, 'post', `/auth/invites/${id}/renew`)).status).toBe(404);
   });
 
   it('stops working when cancelled, and the address can be invited again', async () => {
     const created = await invite();
     const { id } = created.body.data.invite;
     expect((await invite()).status).toBe(409);
-    expect((await call(admin, 'delete', `/auth/invites/${id}`)).status).toBe(200);
+    expect((await call(owner, 'delete', `/auth/invites/${id}`)).status).toBe(200);
     expect((await register(tokenIn(created))).status).toBe(404);
-    expect((await call(admin, 'post', `/auth/invites/${id}/renew`)).status).toBe(404);
+    expect((await call(owner, 'post', `/auth/invites/${id}/renew`)).status).toBe(404);
     expect((await invite()).status).toBe(201);
 
-    const cancelled = await call(admin, 'get', '/users/invites?status=cancelled');
+    const cancelled = await call(owner, 'get', '/users/invites?status=cancelled');
     expect(cancelled.body.data).toHaveLength(1);
-    const pending = await call(admin, 'get', '/users/invites?status=pending');
+    const pending = await call(owner, 'get', '/users/invites?status=pending');
     expect(pending.body.data).toHaveLength(1);
   });
 
@@ -105,13 +108,13 @@ describe('invites', () => {
     const { id } = (await invite()).body.data.invite;
     await Invite.updateOne({ _id: id }, { expiresAt: new Date(0) });
     expect((await invite()).status).toBe(201);
-    expect((await call(admin, 'post', `/auth/invites/${id}/renew`)).status).toBe(409);
+    expect((await call(owner, 'post', `/auth/invites/${id}/renew`)).status).toBe(409);
   });
 
-  it('can be managed only by admins', async () => {
+  it('can be managed only by owners', async () => {
     const { id } = (await invite()).body.data.invite;
-    expect((await call(staff, 'post', `/auth/invites/${id}/renew`)).status).toBe(403);
-    expect((await call(staff, 'delete', `/auth/invites/${id}`)).status).toBe(403);
+    expect((await call(member, 'post', `/auth/invites/${id}/renew`)).status).toBe(403);
+    expect((await call(member, 'delete', `/auth/invites/${id}`)).status).toBe(403);
   });
 });
 
@@ -121,8 +124,8 @@ describe('sessions', () => {
     request(app).post('/api/auth/refresh-token').set('Origin', ORIGIN).set('Cookie', cookie);
 
   it('lists own sessions only and marks the current one', async () => {
-    await signIn('staff@example.com', 'Phone');
-    const sessions = await list(staff);
+    await signIn('member@example.com', 'Phone');
+    const sessions = await list(member);
     expect(sessions).toHaveLength(2);
     expect(sessions.filter((s: any) => s.isCurrent)).toHaveLength(1);
     expect(sessions.find((s: any) => !s.isCurrent).userAgent).toBe('Phone');
@@ -130,74 +133,75 @@ describe('sessions', () => {
   });
 
   it('ends another session at once, including its access token', async () => {
-    const phone = await signIn('staff@example.com', 'Phone');
-    const { id } = (await list(staff)).find((s: any) => !s.isCurrent);
-    expect((await call(staff, 'delete', `/auth/sessions/${id}`)).status).toBe(200);
+    const phone = await signIn('member@example.com', 'Phone');
+    const { id } = (await list(member)).find((s: any) => !s.isCurrent);
+    expect((await call(member, 'delete', `/auth/sessions/${id}`)).status).toBe(200);
     expect((await call(phone.token, 'get', '/auth/me')).status).toBe(401);
     expect((await refresh(phone.cookie)).status).toBe(401);
-    expect((await call(staff, 'get', '/auth/me')).status).toBe(200);
+    expect((await call(member, 'get', '/auth/me')).status).toBe(200);
   });
 
   it("cannot end the current session or someone else's", async () => {
-    const own = (await list(staff))[0].id;
-    const other = (await list(admin))[0].id;
-    expect((await call(staff, 'delete', `/auth/sessions/${own}`)).status).toBe(400);
-    expect((await call(staff, 'delete', `/auth/sessions/${other}`)).status).toBe(404);
-    expect((await call(admin, 'get', '/auth/me')).status).toBe(200);
+    const own = (await list(member))[0].id;
+    const other = (await list(owner))[0].id;
+    expect((await call(member, 'delete', `/auth/sessions/${own}`)).status).toBe(400);
+    expect((await call(member, 'delete', `/auth/sessions/${other}`)).status).toBe(404);
+    expect((await call(owner, 'get', '/auth/me')).status).toBe(200);
   });
 
   it('ends all other sessions together', async () => {
-    await signIn('staff@example.com');
-    await signIn('staff@example.com');
-    const res = await call(staff, 'delete', '/auth/sessions');
+    await signIn('member@example.com');
+    await signIn('member@example.com');
+    const res = await call(member, 'delete', '/auth/sessions');
     expect(res.body.data.ended).toBe(2);
-    expect(await list(staff)).toHaveLength(1);
-    expect((await call(admin, 'get', '/auth/me')).status).toBe(200);
+    expect(await list(member)).toHaveLength(1);
+    expect((await call(owner, 'get', '/auth/me')).status).toBe(200);
   });
 
   it('signing out leaves other devices signed in', async () => {
-    const phone = await signIn('staff@example.com', 'Phone');
+    const phone = await signIn('member@example.com', 'Phone');
     const res = await call(phone.token, 'post', '/auth/logout').set('Origin', ORIGIN);
     expect(res.status).toBe(200);
     expect((await call(phone.token, 'get', '/auth/me')).status).toBe(401);
-    expect((await call(staff, 'get', '/auth/me')).status).toBe(200);
+    expect((await call(member, 'get', '/auth/me')).status).toBe(200);
   });
 
   it('deactivating a user ends their sessions for good', async () => {
-    const user = await User.findOne({ email: 'staff@example.com' });
+    const user = await User.findOne({ email: 'member@example.com' });
     const path = `/users/${user!._id}/status`;
-    await call(admin, 'patch', path).send({ status: UserStatus.INACTIVE });
-    await call(admin, 'patch', path).send({ status: UserStatus.ACTIVE });
-    expect((await call(staff, 'get', '/auth/me')).status).toBe(401);
+    await call(owner, 'patch', path).send({ status: UserStatus.INACTIVE });
+    await call(owner, 'patch', path).send({ status: UserStatus.ACTIVE });
+    expect((await call(member, 'get', '/auth/me')).status).toBe(401);
   });
 });
 
 describe('audit log', () => {
-  const logs = async (query = '') => (await call(admin, 'get', `/audit-logs${query}`)).body;
+  const logs = async (query = '') => (await call(owner, 'get', `/audit-logs${query}`)).body;
 
-  it('is for admins only', async () => {
-    expect((await call(staff, 'get', '/audit-logs')).status).toBe(403);
+  it('is for owners only', async () => {
+    expect((await call(member, 'get', '/audit-logs')).status).toBe(403);
   });
 
   it('filters by action and person', async () => {
-    await call(admin, 'post', '/projects').send({ name: 'Alpha' });
+    await call(owner, 'post', '/access/apps').send({ name: 'GitHub' });
     expect((await logs()).pagination.total).toBe(3);
 
-    const created = await logs('?action=PROJECT_CREATED');
+    const created = await logs('?action=APP_ADDED');
     expect(created.data).toHaveLength(1);
-    expect(created.data[0].userId.email).toBe('admin@example.com');
+    expect(created.data[0].userId.email).toBe('owner@example.com');
 
-    expect((await logs('?user=STAFF%40example')).data.map((l: any) => l.action)).toEqual([
+    expect((await logs('?user=MEMBER%40example')).data.map((l: any) => l.action)).toEqual([
       AuditAction.USER_LOGIN,
     ]);
     expect((await logs('?user=.*')).data).toHaveLength(0);
   });
 
   it('filters by time, with an exclusive end', async () => {
-    await AuditLog.deleteMany({});
+    await AuditLog.deleteMany({ organizationId });
     // The collection insert keeps these dates instead of using the current time
     await AuditLog.collection.insertMany(
       ['2026-01-01', '2026-01-02', '2026-01-03'].map((day) => ({
+        organizationId,
         action: AuditAction.USER_LOGIN,
         createdAt: new Date(day),
       }))
@@ -207,10 +211,14 @@ describe('audit log', () => {
   });
 
   it('pages without repeating entries that share a time', async () => {
-    await AuditLog.deleteMany({});
+    await AuditLog.deleteMany({ organizationId });
     const createdAt = new Date();
     await AuditLog.collection.insertMany(
-      Array.from({ length: 25 }, () => ({ action: AuditAction.USER_LOGIN, createdAt }))
+      Array.from({ length: 25 }, () => ({
+        organizationId,
+        action: AuditAction.USER_LOGIN,
+        createdAt,
+      }))
     );
     const pages = await Promise.all([1, 2, 3].map((page) => logs(`?limit=10&page=${page}`)));
     const ids = pages.flatMap((page) => page.data.map((l: any) => l._id));
@@ -221,7 +229,7 @@ describe('audit log', () => {
   it.each(['action=NOPE', 'from=yesterday', 'limit=1000', 'user[$ne]=x'])(
     'rejects ?%s',
     async (query) => {
-      expect((await call(admin, 'get', `/audit-logs?${query}`)).status).toBe(400);
+      expect((await call(owner, 'get', `/audit-logs?${query}`)).status).toBe(400);
     }
   );
 });

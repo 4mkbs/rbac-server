@@ -8,6 +8,7 @@ const SALT_ROUNDS = config.nodeEnv === 'test' ? 4 : 12;
 
 export interface IUser extends Document {
   _id: mongoose.Types.ObjectId;
+  organizationId: mongoose.Types.ObjectId;
   name: string;
   email: string;
   password: string;
@@ -22,6 +23,11 @@ export interface IUser extends Document {
 
 const userSchema = new Schema<IUser>(
   {
+    organizationId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Organization',
+      required: true,
+    },
     name: {
       type: String,
       required: [true, 'Name is required'],
@@ -46,7 +52,7 @@ const userSchema = new Schema<IUser>(
     role: {
       type: String,
       enum: Object.values(UserRole),
-      default: UserRole.STAFF,
+      default: UserRole.MEMBER,
     },
     status: {
       type: String,
@@ -90,7 +96,6 @@ userSchema.methods.comparePassword = async function (
   return bcrypt.compare(candidatePassword, this.password);
 };
 
-// Index for searching
-userSchema.index({ name: 'text', email: 'text' });
+userSchema.index({ organizationId: 1 });
 
 export const User = mongoose.model<IUser>('User', userSchema);

@@ -1,7 +1,7 @@
 export enum UserRole {
-  ADMIN = 'ADMIN',
+  OWNER = 'OWNER',
   MANAGER = 'MANAGER',
-  STAFF = 'STAFF',
+  MEMBER = 'MEMBER',
 }
 
 export enum UserStatus {
@@ -9,10 +9,11 @@ export enum UserStatus {
   INACTIVE = 'INACTIVE',
 }
 
-export enum ProjectStatus {
-  ACTIVE = 'ACTIVE',
-  ARCHIVED = 'ARCHIVED',
-  DELETED = 'DELETED',
+/** What someone may do in an app, from least to most. */
+export enum AccessLevel {
+  READ = 'READ',
+  WRITE = 'WRITE',
+  ADMIN = 'ADMIN',
 }
 
 export enum AuditAction {
@@ -27,7 +28,14 @@ export enum AuditAction {
   INVITE_RENEWED = 'INVITE_RENEWED',
   INVITE_CANCELLED = 'INVITE_CANCELLED',
   SESSION_ENDED = 'SESSION_ENDED',
-  PROJECT_CREATED = 'PROJECT_CREATED',
-  PROJECT_UPDATED = 'PROJECT_UPDATED',
-  PROJECT_DELETED = 'PROJECT_DELETED',
+  ORGANIZATION_CREATED = 'ORGANIZATION_CREATED',
+  PERSON_ADDED = 'PERSON_ADDED',
+  PERSON_UPDATED = 'PERSON_UPDATED',
+  PERSON_DELETED = 'PERSON_DELETED',
+  APP_ADDED = 'APP_ADDED',
+  APP_RENAMED = 'APP_RENAMED',
+  APP_DELETED = 'APP_DELETED',
+  ACCESS_GIVEN = 'ACCESS_GIVEN',
+  ACCESS_CHANGED = 'ACCESS_CHANGED',
+  ACCESS_REMOVED = 'ACCESS_REMOVED',
 }

@@ -17,7 +17,7 @@ export interface RefreshTokenPayload {
 }
 
 export interface AuthenticatedRequest extends Request {
-  user?: JwtPayload;
+  user?: JwtPayload & { organizationId: string };
 }
 
 export interface PaginationQuery {

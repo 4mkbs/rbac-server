@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { Types } from 'mongoose';
 import app from '../app';
 import { User } from '../models';
 import { UserRole, UserStatus } from '../types/enums';
@@ -6,8 +7,11 @@ import { UserRole, UserStatus } from '../types/enums';
 const ORIGIN = 'http://localhost:3000';
 const PASSWORD = 'Password123';
 
-const createUser = (role: UserRole = UserRole.STAFF) =>
+const organizationId = new Types.ObjectId();
+
+const createUser = (role: UserRole = UserRole.MEMBER) =>
   User.create({
+    organizationId,
     name: 'Test User',
     email: `${role.toLowerCase()}@example.com`,
     password: PASSWORD,
@@ -19,7 +23,7 @@ const createUser = (role: UserRole = UserRole.STAFF) =>
 const cookieOf = (res: request.Response): string =>
   (res.get('Set-Cookie') ?? []).find((c) => c.startsWith('refreshToken=')) ?? '';
 
-const login = async (role: UserRole = UserRole.STAFF) => {
+const login = async (role: UserRole = UserRole.MEMBER) => {
   const res = await request(app)
     .post('/api/auth/login')
     .set('Origin', ORIGIN)
@@ -50,7 +54,7 @@ describe('refresh token cookie', () => {
     const { cookie } = await login();
     const first = await refresh(cookie);
     expect(first.status).toBe(200);
-    expect(first.body.data.user.email).toBe('staff@example.com');
+    expect(first.body.data.user.email).toBe('member@example.com');
     expect(cookieOf(first)).not.toBe(cookie);
     expect((await refresh(cookieOf(first))).status).toBe(200);
     expect((await getMe(first.body.data.accessToken)).status).toBe(200);
@@ -107,7 +111,7 @@ describe('CSRF and CORS', () => {
       .post('/api/auth/login')
       .set('Origin', 'https://evil.example')
       .type('form')
-      .send({ email: 'staff@example.com', password: PASSWORD });
+      .send({ email: 'member@example.com', password: PASSWORD });
     expect(res.status).toBe(403);
   });
 
@@ -124,9 +128,9 @@ describe('role access', () => {
     request(app).get('/api/users').set('Authorization', `Bearer ${token}`);
 
   it.each([
-    [UserRole.STAFF, 403],
+    [UserRole.MEMBER, 403],
     [UserRole.MANAGER, 403],
-    [UserRole.ADMIN, 200],
+    [UserRole.OWNER, 200],
   ])('%s listing users gets %i', async (role, status) => {
     await createUser(role);
     const { accessToken } = await login(role);
@@ -134,9 +138,9 @@ describe('role access', () => {
   });
 
   it('applies a demotion to access tokens already issued', async () => {
-    const admin = await createUser(UserRole.ADMIN);
-    const { accessToken } = await login(UserRole.ADMIN);
-    await User.updateOne({ _id: admin._id }, { role: UserRole.STAFF });
+    const admin = await createUser(UserRole.OWNER);
+    const { accessToken } = await login(UserRole.OWNER);
+    await User.updateOne({ _id: admin._id }, { role: UserRole.MEMBER });
     expect((await listUsers(accessToken)).status).toBe(403);
   });
 });

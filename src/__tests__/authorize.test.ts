@@ -3,15 +3,15 @@ import { requireAtLeast } from '../middleware';
 import { AuthenticatedRequest } from '../types';
 import { UserRole } from '../types/enums';
 
-const { STAFF, MANAGER, ADMIN } = UserRole;
+const { MEMBER, MANAGER, OWNER } = UserRole;
 
 it.each([
-  [STAFF, STAFF, true],
-  [STAFF, MANAGER, false],
-  [MANAGER, STAFF, true],
+  [MEMBER, MEMBER, true],
+  [MEMBER, MANAGER, false],
+  [MANAGER, MEMBER, true],
   [MANAGER, MANAGER, true],
-  [MANAGER, ADMIN, false],
-  [ADMIN, MANAGER, true],
+  [MANAGER, OWNER, false],
+  [OWNER, MANAGER, true],
 ])('%s on a route needing %s: allowed=%s', (role, minimum, allowed) => {
   const next = jest.fn();
   requireAtLeast(minimum)({ user: { role } } as AuthenticatedRequest, {} as Response, next);

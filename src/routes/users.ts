@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { UserController } from '../controllers';
 import {
   authenticate,
-  isAdmin,
+  isOwner,
   validate,
   userIdValidator,
   updateUserRoleValidator,
@@ -13,11 +13,11 @@ import {
 
 const router: Router = Router();
 
-// All routes require authentication and admin role
+// All routes require authentication and the owner role
 router.use(authenticate);
-router.use(isAdmin);
+router.use(isOwner);
 
-// GET /users (Admin only, paginated)
+// GET /users (Owner only, paginated)
 router.get(
   '/',
   getUsersQueryValidator,
@@ -25,7 +25,7 @@ router.get(
   UserController.getUsers
 );
 
-// GET /users/invites (Admin only)
+// GET /users/invites (Owner only)
 router.get(
   '/invites',
   getInvitesQueryValidator,
@@ -41,7 +41,7 @@ router.get(
   UserController.getUserById
 );
 
-// PATCH /users/:id/role (Admin only)
+// PATCH /users/:id/role (Owner only)
 router.patch(
   '/:id/role',
   updateUserRoleValidator,
@@ -49,7 +49,7 @@ router.patch(
   UserController.updateUserRole
 );
 
-// PATCH /users/:id/status (Admin only)
+// PATCH /users/:id/status (Owner only)
 router.patch(
   '/:id/status',
   updateUserStatusValidator,

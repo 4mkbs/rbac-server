@@ -1,8 +1,10 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import { AuditAction } from '../types/enums';
+import { tenantGuard } from './tenantGuard';
 
 export interface IAuditLog extends Document {
   _id: mongoose.Types.ObjectId;
+  organizationId: mongoose.Types.ObjectId;
   action: AuditAction;
   userId?: mongoose.Types.ObjectId;
   targetId?: mongoose.Types.ObjectId;
@@ -15,6 +17,11 @@ export interface IAuditLog extends Document {
 
 const auditLogSchema = new Schema<IAuditLog>(
   {
+    organizationId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Organization',
+      required: true,
+    },
     action: {
       type: String,
       enum: Object.values(AuditAction),
@@ -52,8 +59,8 @@ const auditLogSchema = new Schema<IAuditLog>(
 );
 
 // Index for querying
-auditLogSchema.index({ action: 1 });
-auditLogSchema.index({ userId: 1 });
-auditLogSchema.index({ createdAt: -1 });
+auditLogSchema.index({ organizationId: 1, createdAt: -1 });
+
+auditLogSchema.plugin(tenantGuard);
 
 export const AuditLog = mongoose.model<IAuditLog>('AuditLog', auditLogSchema);

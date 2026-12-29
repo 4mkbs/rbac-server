@@ -1,13 +1,15 @@
+import { Types } from 'mongoose';
 import { User } from '../../models';
 import { UserRole, UserStatus } from '../../types/enums';
 
 describe('User Model', () => {
   it('should create a user with valid data', async () => {
     const userData = {
+      organizationId: new Types.ObjectId(),
       name: 'Test User',
       email: 'test@example.com',
       password: 'Password123',
-      role: UserRole.STAFF,
+      role: UserRole.MEMBER,
       status: UserStatus.ACTIVE,
       invitedAt: new Date(),
     };
@@ -24,10 +26,11 @@ describe('User Model', () => {
 
   it('should hash password before saving', async () => {
     const userData = {
+      organizationId: new Types.ObjectId(),
       name: 'Test User',
       email: 'test2@example.com',
       password: 'Password123',
-      role: UserRole.STAFF,
+      role: UserRole.MEMBER,
       status: UserStatus.ACTIVE,
       invitedAt: new Date(),
     };
@@ -42,10 +45,11 @@ describe('User Model', () => {
   it('should compare password correctly', async () => {
     const password = 'Password123';
     const userData = {
+      organizationId: new Types.ObjectId(),
       name: 'Test User',
       email: 'test3@example.com',
       password,
-      role: UserRole.STAFF,
+      role: UserRole.MEMBER,
       status: UserStatus.ACTIVE,
       invitedAt: new Date(),
     };
@@ -63,10 +67,11 @@ describe('User Model', () => {
 
   it('should not allow duplicate emails', async () => {
     const userData = {
+      organizationId: new Types.ObjectId(),
       name: 'Test User',
       email: 'duplicate@example.com',
       password: 'Password123',
-      role: UserRole.STAFF,
+      role: UserRole.MEMBER,
       status: UserStatus.ACTIVE,
       invitedAt: new Date(),
     };

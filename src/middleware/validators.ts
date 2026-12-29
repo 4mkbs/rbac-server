@@ -1,5 +1,5 @@
 import { body, param, query, ValidationChain } from 'express-validator';
-import { AuditAction, UserRole, UserStatus, ProjectStatus } from '../types/enums';
+import { AccessLevel, AuditAction, UserRole, UserStatus } from '../types/enums';
 
 // Shared by every list route
 const paginationValidator: ValidationChain[] = [
@@ -32,7 +32,7 @@ export const loginValidator: ValidationChain[] = [
     .trim()
     .isEmail()
     .withMessage('Please provide a valid email')
-    .normalizeEmail(),
+    .toLowerCase(),
   body('password')
     .notEmpty()
     .withMessage('Password is required'),
@@ -43,10 +43,47 @@ export const inviteValidator: ValidationChain[] = [
     .trim()
     .isEmail()
     .withMessage('Please provide a valid email')
-    .normalizeEmail(),
+    .toLowerCase(),
   body('role')
     .isIn(Object.values(UserRole))
     .withMessage(`Role must be one of: ${Object.values(UserRole).join(', ')}`),
+];
+
+const newAccountValidator: ValidationChain[] = [
+  body('name')
+    .isString()
+    .withMessage('Name is required')
+    .bail()
+    .trim()
+    .isLength({ min: 2, max: 100 })
+    .withMessage('Name must be between 2 and 100 characters'),
+  body('password')
+    .isString()
+    .withMessage('Password is required')
+    .bail()
+    // bcrypt ignores everything after 72 bytes
+    .custom((value: string) => Buffer.byteLength(value) <= 72)
+    .withMessage('Password is too long')
+    .isLength({ min: 8 })
+    .withMessage('Password must be at least 8 characters')
+    .matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/)
+    .withMessage('Password must contain at least one uppercase letter, one lowercase letter, and one number'),
+];
+
+export const registerValidator: ValidationChain[] = [
+  body('organizationName')
+    .isString()
+    .withMessage('Organization name is required')
+    .bail()
+    .trim()
+    .isLength({ min: 2, max: 100 })
+    .withMessage('Organization name must be between 2 and 100 characters'),
+  body('email')
+    .trim()
+    .isEmail()
+    .withMessage('Please provide a valid email')
+    .toLowerCase(),
+  ...newAccountValidator,
 ];
 
 export const registerViaInviteValidator: ValidationChain[] = [
@@ -55,17 +92,7 @@ export const registerViaInviteValidator: ValidationChain[] = [
     .withMessage('Invite token is required')
     .isUUID()
     .withMessage('Invalid invite token format'),
-  body('name')
-    .trim()
-    .notEmpty()
-    .withMessage('Name is required')
-    .isLength({ min: 2, max: 100 })
-    .withMessage('Name must be between 2 and 100 characters'),
-  body('password')
-    .isLength({ min: 8 })
-    .withMessage('Password must be at least 8 characters')
-    .matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/)
-    .withMessage('Password must contain at least one uppercase letter, one lowercase letter, and one number'),
+  ...newAccountValidator,
 ];
 
 export const inviteIdValidator: ValidationChain[] = [
@@ -149,62 +176,64 @@ export const getAuditLogsQueryValidator: ValidationChain[] = [
   ),
 ];
 
-// Project Validators
-export const createProjectValidator: ValidationChain[] = [
-  body('name')
-    .trim()
-    .notEmpty()
-    .withMessage('Project name is required')
-    .isLength({ min: 2, max: 200 })
-    .withMessage('Project name must be between 2 and 200 characters'),
-  body('description')
-    .optional()
-    .trim()
-    .isLength({ max: 2000 })
-    .withMessage('Description cannot exceed 2000 characters'),
+// Access map validators
+export const idValidator: ValidationChain[] = [
+  param('id').isMongoId().withMessage('Invalid ID'),
 ];
 
-export const updateProjectValidator: ValidationChain[] = [
-  param('id')
-    .isMongoId()
-    .withMessage('Invalid project ID'),
-  body('name')
-    .optional()
+const text = (field: string, label: string, max: number): ValidationChain =>
+  body(field)
+    .isString()
+    .withMessage(`${label} is required`)
+    .bail()
     .trim()
-    .isLength({ min: 2, max: 200 })
-    .withMessage('Project name must be between 2 and 200 characters'),
-  body('description')
-    .optional()
+    .isLength({ min: 1, max })
+    .withMessage(`${label} must be between 1 and ${max} characters`);
+
+/** A calendar day without a time zone, or null. */
+const day = (field: string, label: string): ValidationChain =>
+  body(field)
+    .optional({ values: 'null' })
+    .isDate({ format: 'YYYY-MM-DD', strictMode: true })
+    .withMessage(`${label} must be a date like 2026-12-31`);
+
+export const personValidator: ValidationChain[] = [
+  text('name', 'Name', 100),
+  body('email')
+    .optional({ values: 'null' })
+    .isString()
+    .bail()
     .trim()
-    .isLength({ max: 2000 })
-    .withMessage('Description cannot exceed 2000 characters'),
-  body('status')
-    .optional()
-    .isIn([ProjectStatus.ACTIVE, ProjectStatus.ARCHIVED])
-    .withMessage(`Status must be one of: ${ProjectStatus.ACTIVE}, ${ProjectStatus.ARCHIVED}`),
-];
-
-export const projectIdValidator: ValidationChain[] = [
-  param('id')
-    .isMongoId()
-    .withMessage('Invalid project ID'),
-];
-
-export const getProjectsQueryValidator: ValidationChain[] = [
-  ...sortValidator(['name', 'status', 'createdAt', 'updatedAt']),
-  ...paginationValidator,
-  query('search')
-    .optional()
+    .isEmail()
+    .withMessage('Please provide a valid email')
+    .toLowerCase(),
+  body('jobTitle')
+    .optional({ values: 'null' })
+    .isString()
+    .bail()
     .trim()
     .isLength({ max: 100 })
-    .withMessage('Search query too long'),
-  query('status')
-    .optional()
-    .isIn([ProjectStatus.ACTIVE, ProjectStatus.ARCHIVED])
-    .withMessage(`Status must be one of: ${ProjectStatus.ACTIVE}, ${ProjectStatus.ARCHIVED}`),
-  query('includeDeleted')
-    .optional()
-    .isBoolean()
-    .withMessage('includeDeleted must be a boolean')
-    .toBoolean(),
+    .withMessage('Job title cannot exceed 100 characters'),
+  day('lastDay', 'Last day'),
+];
+
+export const appValidator: ValidationChain[] = [text('name', 'App name', 60)];
+
+export const grantValidator: ValidationChain[] = [
+  body('personId').isMongoId().withMessage('Choose a person'),
+  body('appId').isMongoId().withMessage('Choose an app'),
+  body('level')
+    .isIn(Object.values(AccessLevel))
+    .withMessage(`Level must be one of: ${Object.values(AccessLevel).join(', ')}`),
+  day('endsOn', 'End date'),
+];
+
+export const importValidator: ValidationChain[] = [
+  body('csv')
+    .isString()
+    .withMessage('Choose a CSV file')
+    .bail()
+    .isLength({ min: 1, max: 200_000 })
+    .withMessage('The file is empty or larger than 200 KB'),
+  body('apply').isBoolean({ strict: true }).withMessage('apply must be true or false'),
 ];

@@ -55,6 +55,7 @@ export const authenticate = async (
       userId: user._id.toString(),
       email: user.email,
       role: user.role,
+      organizationId: user.organizationId.toString(),
       tokenVersion: user.tokenVersion,
       sessionId: decoded.sessionId,
     };

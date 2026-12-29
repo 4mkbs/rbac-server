@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { AuthController } from '../controllers';
 import {
   authenticate,
-  isAdmin,
+  isOwner,
   validate,
   authLimiter,
   inviteLimiter,
@@ -10,6 +10,7 @@ import {
   inviteValidator,
   inviteIdValidator,
   sessionIdValidator,
+  registerValidator,
   registerViaInviteValidator,
   requireTrustedOrigin,
   rejectUntrustedOrigin,
@@ -27,33 +28,43 @@ router.post(
   AuthController.login
 );
 
-// POST /auth/invite (Admin only)
+// POST /auth/register (new organization, and its first owner)
+router.post(
+  '/register',
+  authLimiter,
+  rejectUntrustedOrigin,
+  registerValidator,
+  validate,
+  AuthController.register
+);
+
+// POST /auth/invite (Owner only)
 router.post(
   '/invite',
   inviteLimiter,
   authenticate,
-  isAdmin,
+  isOwner,
   inviteValidator,
   validate,
   AuthController.createInvite
 );
 
-// POST /auth/invites/:id/renew (Admin only)
+// POST /auth/invites/:id/renew (Owner only)
 router.post(
   '/invites/:id/renew',
   inviteLimiter,
   authenticate,
-  isAdmin,
+  isOwner,
   inviteIdValidator,
   validate,
   AuthController.renewInvite
 );
 
-// DELETE /auth/invites/:id (Admin only)
+// DELETE /auth/invites/:id (Owner only)
 router.delete(
   '/invites/:id',
   authenticate,
-  isAdmin,
+  isOwner,
   inviteIdValidator,
   validate,
   AuthController.cancelInvite

@@ -40,10 +40,12 @@ export const errorHandler = (
 
   // Handle Mongoose duplicate key error
   if ((err as any).code === 11000) {
-    const field = Object.keys((err as any).keyValue)[0];
+    // organizationId is part of the key, but never the value that repeats
+    const field =
+      Object.keys((err as any).keyValue ?? {}).find((key) => key !== 'organizationId') ?? 'Value';
     res.status(409).json({
       success: false,
-      message: `${field} already exists`,
+      message: `This ${field} already exists`,
     });
     return;
   }

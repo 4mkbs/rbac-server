@@ -19,7 +19,7 @@ export const config = {
   nodeEnv: process.env.NODE_ENV || 'development',
   
   mongodb: {
-    uri: process.env.MONGODB_URI || 'mongodb://localhost:27017/rbac_admin_system',
+    uri: process.env.MONGODB_URI || 'mongodb://localhost:27017/access_manager',
   },
   
   jwt: {
@@ -35,14 +35,13 @@ export const config = {
   
   rateLimit: {
     windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000', 10),
-    maxRequests: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '100', 10),
+    maxRequests: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '600', 10),
   },
   
   frontendUrl,
 
   allowedOrigins: [
     frontendUrl,
-    'https://rbac-client-xi.vercel.app',
     ...(isProduction ? [] : ['http://localhost:3000', 'http://localhost:5173']),
   ],
 };

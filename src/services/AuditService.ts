@@ -1,9 +1,10 @@
-import mongoose, { FilterQuery } from 'mongoose';
+import mongoose, { ClientSession, FilterQuery } from 'mongoose';
 import { AuditLog, IAuditLog, User } from '../models';
 import { AuditAction } from '../types/enums';
 import { escapeRegex } from '../utils';
 
 interface CreateAuditLogParams {
+  organizationId: string;
   action: AuditAction;
   userId?: string;
   targetId?: string;
@@ -23,8 +24,12 @@ export interface AuditLogFilter {
 }
 
 export class AuditService {
-  static async log(params: CreateAuditLogParams): Promise<IAuditLog> {
+  static async log(
+    params: CreateAuditLogParams,
+    session?: ClientSession
+  ): Promise<IAuditLog> {
     const auditLog = new AuditLog({
+      organizationId: new mongoose.Types.ObjectId(params.organizationId),
       action: params.action,
       userId: params.userId ? new mongoose.Types.ObjectId(params.userId) : undefined,
       targetId: params.targetId ? new mongoose.Types.ObjectId(params.targetId) : undefined,
@@ -34,15 +39,16 @@ export class AuditService {
       userAgent: params.userAgent,
     });
 
-    return auditLog.save();
+    return auditLog.save({ session });
   }
 
   static async list(
+    organizationId: string,
     filter: AuditLogFilter,
     page: number,
     limit: number
   ): Promise<{ logs: IAuditLog[]; total: number }> {
-    const query: FilterQuery<IAuditLog> = {};
+    const query: FilterQuery<IAuditLog> = { organizationId };
 
     if (filter.action) {
       query.action = filter.action;
@@ -50,7 +56,7 @@ export class AuditService {
     if (filter.user) {
       const pattern = { $regex: escapeRegex(filter.user), $options: 'i' };
       query.userId = {
-        $in: await User.find({ $or: [{ name: pattern }, { email: pattern }] }).distinct('_id'),
+        $in: await User.find({ organizationId, $or: [{ name: pattern }, { email: pattern }] }).distinct('_id'),
       };
     }
     if (filter.from || filter.to) {

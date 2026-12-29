@@ -1,11 +1,14 @@
 import mongoose from 'mongoose';
+import '../models';
 
 beforeAll(async () => {
-  const mongoUri = process.env.MONGODB_TEST_URI || 'mongodb://localhost:27017';
+  const mongoUri = process.env.MONGODB_TEST_URI || 'mongodb://localhost:27017/?replicaSet=rs0';
   await mongoose.connect(mongoUri, {
     // One database per Jest worker, because each file drops its database
     dbName: `rbac_test_${process.env.JEST_WORKER_ID}`,
   });
+  // Unique indexes must exist before a test relies on them
+  await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
 });
 
 afterAll(async () => {

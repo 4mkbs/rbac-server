@@ -5,7 +5,7 @@ const skipInTests = (): boolean => config.nodeEnv === 'test';
 
 export const generalLimiter = rateLimit({
   windowMs: config.rateLimit.windowMs, // 15 minutes
-  max: config.rateLimit.maxRequests, // 100 requests per window
+  max: config.rateLimit.maxRequests, // 600 requests per window
   message: {
     success: false,
     message: 'Too many requests, please try again later',

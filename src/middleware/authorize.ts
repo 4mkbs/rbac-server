@@ -4,9 +4,9 @@ import { UserRole } from '../types/enums';
 import { AppError } from '../utils';
 
 const ROLE_RANK: Record<UserRole, number> = {
-  [UserRole.STAFF]: 1,
+  [UserRole.MEMBER]: 1,
   [UserRole.MANAGER]: 2,
-  [UserRole.ADMIN]: 3,
+  [UserRole.OWNER]: 3,
 };
 
 /** Allow the given role and every role above it. */
@@ -26,4 +26,4 @@ export const requireAtLeast = (minimumRole: UserRole) => {
   };
 };
 
-export const isAdmin = requireAtLeast(UserRole.ADMIN);
+export const isOwner = requireAtLeast(UserRole.OWNER);
